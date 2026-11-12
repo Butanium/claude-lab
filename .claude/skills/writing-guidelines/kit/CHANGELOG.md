@@ -3,6 +3,18 @@
 The feedback ledger: generalizable report feedback lands here as kit changes,
 so the next report inherits every lesson. One entry per version; note WHY.
 
+## v0.12.0 — 2026-11-11
+
+- **Figure numbers are automatic (`figures.js`).** Clément asked for every caption to start with a bold "Fig X".
+  Captions now leave the number out; the kit prepends `<b class="fig-num">Fig N.</b>` in page order, so
+  inserting or moving a figure no longer leaves stale numbers in captions. Override on the `<figcaption>`:
+  `data-fig="1b"` (a sub-figure, doesn't advance the count), `data-fig="4"` (and continue from 4),
+  `data-fig=""` (unnumbered). A caption that already starts with "Fig. 3 —" / "Figure 3:" / `<b>Fig 3</b>`
+  keeps 3 as its override with the prefix restyled, so older reports rebuild without "Fig 1. Fig. 1 —".
+  An empty `<a href="#id" data-figref></a>` pointing at a figure (or its chart mount) is filled with "Fig N",
+  which keeps prose references in sync too. Only figures with a figcaption are counted.
+  `small-smokes/smoke_kit_figures.py` covers it.
+
 ## v0.11.0 — 2026-11-11
 
 From the polish pass on the 11-11 OPD coverage report (run 2). Its appendix had a 7-column, 36-row table of paired

@@ -35,7 +35,7 @@ One trap when you write a report, is to write it for yourself: which things you 
 - Concrete examples before generalizing
 - Visual explanations preferred over purely verbal ones
 - Figures are central, not supplementary — build sections around key visualizations
-- Detailed figure captions that can stand alone
+- Detailed figure captions that can stand alone. Write them without "Fig N" — the kit numbers every `figure > figcaption` in page order (override with `data-fig="1b"` on the figcaption; reference a figure in prose with an empty `<a href="#its-id" data-figref></a>`)
 - Titles are descriptive, not clever. "Thinking-on: the reasoning turns protective — then the answer betrays it" is less readable than "Often the reasoning is health-focused but the answer still pushes for cigarettes". No need to use fancy words in the title, try to just get to the point.
 - The same rule for every lead sentence: a TL;DR bullet's bold opener, a section title, the first sentence of a card.
 
