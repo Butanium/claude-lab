@@ -64,6 +64,9 @@
    in place; nothing already on screen is rebuilt. Off by default: a small
    transcript is better read whole, and the viewer's premise is "everything on
    screen as you scroll"; a page whose runs reach thousands of steps turns it on.
+   `spec.landOn(row) -> anchor` is where a transcript opens when the url names
+   no step (rail click, chart click, a link with `_sel` only): the step the row
+   is about, unfolded and flashed, instead of the transcript's top.
    `spec.onEscape()` runs when Esc is pressed in the viewer with no step
    selected (Esc first clears a selected step) — a page uses it to close the
    drill-down, e.g. history.back() to the figure the reader came from. */
@@ -412,6 +415,17 @@ const KitTrace = (() => {
       return L.error ? { ...base, loadError: L.error, blocks: [] } : { ...base, ...L.value };
     }
     let at = null;   /* the anchor of the block the reader landed on, in the current transcript */
+    /* where a transcript opens when nothing names a step: spec.landOn(row) -> anchor
+       (the step the row is about — a judge's cited action, say). Without it a
+       transcript opens at its top, which for a long one is far from why the
+       reader opened it. A url `_at` always wins. */
+    let pendingLand = false;
+    const landOn = id => {
+      if (!spec.landOn) return null;
+      const r = rows.find(x => idOf(x) === id);
+      const a = r ? spec.landOn(r) : null;
+      return a == null ? null : String(a);
+    };
 
     /* per-viewer prefs: how the reader looks, never what they look at */
     const KEY = spec.storageKey || "clab-kit-trace";
@@ -787,7 +801,7 @@ const KitTrace = (() => {
 
     function select(id, { flash = true } = {}) {
       if (!rows.some(r => idOf(r) === id)) return;
-      if (id !== sel) at = null;
+      if (id !== sel) at = landOn(id);
       sel = id;
       if (mode === "one") renderMain();
       else {
@@ -809,7 +823,11 @@ const KitTrace = (() => {
     function setRows(newRows, newCtx = {}) {
       const sameHits = String(newCtx.hitRe ?? "") === String(ctx.hitRe ?? "");
       rows = newRows; ctx = newCtx; shown = pageSize; railShown = 400;
-      if (!rows.some(r => idOf(r) === sel)) { sel = rows.length && autoSelect ? idOf(rows[0]) : null; at = null; }
+      if (!rows.some(r => idOf(r) === sel)) {
+        sel = rows.length && autoSelect ? idOf(rows[0]) : null;
+        at = sel != null ? landOn(sel) : null;
+      } else if (pendingLand) at = landOn(sel);
+      pendingLand = false;
       paintFolds();
       renderRail();
       /* the same transcript still on screen (a live page refreshing its rows, a
@@ -832,6 +850,7 @@ const KitTrace = (() => {
     function apply(f) {
       sel = "_sel" in f ? String([].concat(f._sel)[0]) : null;
       at = sel != null && "_at" in f ? String([].concat(f._at)[0]) : null;
+      pendingLand = sel != null && !("_at" in f);   /* resolved once setRows has the rows */
       if ("_mode" in f) { const m = String([].concat(f._mode)[0]); if (m === "one" || m === "all") mode = m; }
     }
 

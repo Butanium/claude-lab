@@ -3,6 +3,17 @@
 The feedback ledger: generalizable report feedback lands here as kit changes,
 so the next report inherits every lesson. One entry per version; note WHY.
 
+## v0.13.0 — 2026-12-03
+
+- **`KitTrace.viewer` `landOn(row) -> anchor`: where a transcript opens when nothing names a step.** A row in an
+  incident explorer is one judge finding inside a long session; opened from the rail or from a chart mark, the
+  transcript started at its top, hundreds of events away from the cited action, and the reader had to find the pin
+  and click it (dashboard guideline "default landing is meaningful": open on the flagged step). With `landOn` the
+  viewer lands there (unfolded, flashed, written to the url as `_at`) on a rail click, a `_sel`-only url or a chart
+  jump; an explicit `_at` still wins. Without the option nothing changes. First used by the transluce recap page,
+  which also inserts the judge's finding as a `judge` block carrying the action's anchor, so landing shows the
+  finding right above the event it cites.
+
 ## v0.12.0 — 2026-11-11
 
 - **Figure numbers are automatic (`figures.js`).** Clément asked for every caption to start with a bold "Fig X".

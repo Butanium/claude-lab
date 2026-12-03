@@ -1,11 +1,11 @@
 ---
 name: writing-guidelines
-description: Write up research experiments and findings as an interactive, self-contained HTML report published as a claude.ai Artifact, with figures and data exploration. Use when creating a research report from experiment results.
+description: Write up research experiments and findings as an interactive HTML report published as a claude.ai Artifact, with figures and data exploration. Use when creating a research report from experiment results.
 ---
 
 # Write Research Report
 
-Turn experiment data and findings into a single self-contained interactive HTML file, published as a claude.ai Artifact.
+Turn experiment data and findings into an interactive HTML page (plus data files when the corpus is large), published as a claude.ai Artifact.
 
 ---
 
@@ -88,15 +88,23 @@ If I give you feedback that goes against some principles / advices in this skill
 
 ---
 
-# Part 2: Technical Details — Self-contained HTML + Artifact
+# Part 2: Technical Details — HTML + Artifact
 
 ## The format
 
-One self-contained HTML file: all CSS/JS inline, data embedded, zero external requests (the Artifact CSP blocks CDNs, fonts, and fetch — and self-containment is also what keeps old reports openable forever). No build toolchain; write the HTML directly. The file lives in the repo (direction `reports/` or the subexperiment folder); publishing it with the Artifact tool gives a private shareable URL that redeploys in place on edits.
+One HTML page, optionally with data files published next to it. No build toolchain beyond the kit's `build()`; write the HTML directly. The page and its data files live in the repo (direction `reports/` or the subexperiment folder); publishing them with the Artifact tool gives a private shareable URL that redeploys in place on edits.
+
+What the Artifact frame lets the page load (CSP-enforced, blocked loads fail silently):
+
+- **Scripts** from cdnjs (preferred), jsdelivr, unpkg, cdn.tailwindcss.com and code.jquery.com, pinned to an exact version. Use this for real libraries (plotly, d3); the kit and the report's own CSS/JS stay inline.
+- **Stylesheets** from Google Fonts only. Any other CSS is inline.
+- **`fetch()` of files published alongside the page** (the Artifact tool's `files` map), by relative URL. Every other fetch/XHR is blocked, and so are images or media from other hosts.
+
+A page that loads a CDN script or fetches a sibling file no longer opens from `file://` or offline — fine for a published report, but keep small reports single-file when nothing forces otherwise.
 
 The `artifact-design` and `dataviz` skills might be useful to load too.
 
-**Start from the kit.** `kit/` (next to this SKILL.md) is the shared component library: theme tokens, layout/callouts/folds, sample cards with expand-collapse and judge-evidence highlighting, the corpus explorer, SVG charts with CI whiskers and n= tooltips, seeded client-side stats, global filter store. Inline it per `kit/README.md` and build on top — do NOT re-implement these from scratch; the whole point is that improvements accumulate in one place. Which leads to the standing rule:
+**Start from the kit.** `kit/` (next to this SKILL.md) is the shared component library: theme tokens, layout/callouts/folds, sample cards with expand-collapse and judge-evidence highlighting, the corpus explorer, the transcript viewer for agent traces (`KitTrace`, plugs into the explorer), SVG charts with CI whiskers and n= tooltips, the sidebar table of contents (`KitToc`), automatic figure numbering (`KitFigures`), seeded client-side stats, global filter store. Inline it per `kit/README.md` and build on top — do NOT re-implement these from scratch; the whole point is that improvements accumulate in one place. Which leads to the standing rule:
 
 **Feedback folds into the kit.** When Clément gives feedback on a report and the fix would serve future reports (a component tweak, a chart convention, a display he hates), apply it to `kit/` with a `kit/CHANGELOG.md` entry — not only to the report at hand. Same for guidance-level feedback: fold it into this skill. Report-specific fixes stay local.
 
@@ -104,17 +112,17 @@ The `artifact-design` and `dataviz` skills might be useful to load too.
 
 ### 1. Prepare data
 
-A `prepare_data.py` in the subexperiment's `scripts/` reads the raw per-sample results and emits ONE JSON payload for the report:
+A `prepare_data.py` in the subexperiment's `scripts/` reads the raw per-sample results and emits the report's JSON payload (one object, split into shard files only when it is too large to inline, see step 2):
 
 - per-sample rows for the explorer, carrying every field the filters need
 - aggregates with bootstrap CIs, computed in Python — the page renders statistics, it never computes them
 
 Keep this separate from the raw results: refiltering or replotting means rerunning `prepare_data.py`, never the experiment.
 
-### 2. Embed the data
+### 2. Ship the data
 
 - Small (< ~2 MB): `<script type="application/json" id="data">...</script>`, read with `JSON.parse(document.getElementById('data').textContent)`.
-- Large: gzip + base64 in `prepare_data.py`, decode in-page with the native `DecompressionStream` (no library):
+- Larger: gzip + base64 in `prepare_data.py`, decode in-page with the native `DecompressionStream` (no library). The blob goes inline while the page stays under its cap, otherwise in sibling `.txt` files the page fetches (below):
 
 ```python
 # prepare_data.py side
@@ -125,13 +133,21 @@ blob = base64.b64encode(gzip.compress(json.dumps(data).encode())).decode()
 ```js
 // page side
 async function loadData(b64) {
-  const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  const bin = atob(b64), bytes = new Uint8Array(bin.length);  // a plain loop: Uint8Array.from(str, cb) is ~10x slower
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
   return JSON.parse(await new Response(stream).text());
 }
 ```
 
-Embed the **full corpus** by default — the explorer exists to *find* the weird samples, so filters must sweep everything, not a curated subset. Text corpora gzip roughly 10x when repetitive, but **diverse model-generated prose only gzips ~3.5x** (measured 2026-07-30 on a 48 MB corpus). **The Artifact publish cap is a hard 16 MB** (the tool rejects above it with an explicit error; an 11.5 MB report published and decoded fine, 2026-07-30). If the full corpus exceeds the cap, degrade honestly rather than truncating strings: drop whole low-priority text fields (e.g. embed labels-only for a secondary condition, with an in-page note saying where the missing texts live) and keep every text you do embed complete. Publish early and check it loads before polishing.
+Ship the **full corpus** by default — the explorer exists to *find* the weird samples, so filters must sweep everything, not a curated subset.
+
+Size limits: the page itself is capped at a hard **16 MB** (a 17 MB page was refused with an explicit error, 2026-11-11). Per the Artifact tool's description, each sibling text file is capped at 16 MB too (two 15 MB ones published fine, 2026-11-11), one publish sends at most 64 MB and 255 files, and a version holds at most 256 MB. So a corpus that doesn't fit inline goes in sibling files passed through `files`, which the page loads with `fetch("corpus_0.b64.txt")`:
+
+- Only web types are served: `.json`, `.txt`, `.csv`, `.md` for data. **`.gz` and other archives are refused under any content type** (tried 2026-11-11), so a gzipped shard is published as base64 in a `.txt` file and decoded with `loadData` above.
+- Diverse model-generated prose gzips ~3.5x (repetitive corpora ~10x), and base64 costs 1.33x, so one 16 MB `.txt` shard carries roughly 40 MB of raw prose. A plain `.json` shard carries 16 MB and needs no decoding. Shard by a dimension the explorer filters on when you can, and fetch lazily.
+
+Only when the corpus exceeds what a version holds, degrade honestly rather than truncating strings: drop whole low-priority text fields (e.g. labels-only for a secondary condition, with an in-page note saying where the missing texts live) and keep every text you do ship complete. Publish early and check it loads before polishing.
 
 ### 3. Figures
 
@@ -148,11 +164,11 @@ Embed the **full corpus** by default — the explorer exists to *find* the weird
   mark covers. Dimensions a chart may invert need `multi: true` on the
   explorer side.
 
-Inlining `plotly.min.js` (~4.5 MB) is the escape hatch for genuinely complex figures (3D, dense linked brushing) — never the default. A clear static figure with a good caption still beats a buggy interactive widget.
+Plotly is the escape hatch for genuinely complex figures (3D, dense linked brushing) — never the default. Load it from cdnjs rather than inlining its ~4.5 MB: `<script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/<exact version>/plotly.min.js">`, placed before the inline script that uses it, with a version at least two weeks old (check the URL returns 200 — not every release is on cdnjs). A clear static figure with a good caption still beats a buggy interactive widget.
 
 ### 4. Sample explorer
 
-`KitExplorer.explorer` + `KitCards.card` (kit) over the embedded corpus:
+`KitExplorer.explorer` + `KitCards.card` (kit) over the corpus:
 
 - one control per relevant dimension (condition, model, prompt, judge verdict, …) plus free-text search
 - the global filter slider (sticky, left side — e.g. min coherence) drives explorer AND charts together
@@ -170,15 +186,15 @@ Inlining `plotly.min.js` (~4.5 MB) is the escape hatch for genuinely complex fig
 
 - Disaggregated views, per-run figures, and confound analyses go in `<details>` blocks — use `KitFilters.lazyRender`/`renderOnOpen` for charts inside folds (they render at 0px width otherwise)
 - Light + dark theme via the kit's `tokens.css`; the viewer's theme toggle must win in both directions
-- Math: MathML (native). Diagrams: mermaid fences render natively in artifacts.
+- Math: MathML (native).
 - Visual style: ~700px reading column with wider breakouts for figures; serif prose / sans UI-chrome split; restrained neutral palette (all in the kit already).
 - Judge rubrics and prompts in the appendix render as **formatted prose** (kit `.rubric`: criterion headings, score anchors as a definition list, mono only for `{template}` slots) — never as a raw monospace code-block dump.
 
 ### 7. Publish with the Artifact tool
 
-If the user explicitly asks for it, do it with `capabilities: {downloads: true}`; wire a "download data" button to `window.claude.downloads.save` so readers can pull the embedded corpus back out for their own analysis (the downloads allowlist excludes `.csv` — save CSV content under a `.txt` filename; 16 MiB cap). You should not do this by default, as right now adding any capability makes the artifact unpublishable (so the user can't share it with a link). A compromise can be to make the download button visible only if `window.claude?.downloads` is true.
+If the user explicitly asks for it, do it with `capabilities: {downloads: true}`; wire a "download data" button to `const downloads = await claude.use("downloads")` then `downloads.save({filename, data})` so readers can pull the corpus back out for their own analysis (`.csv`, `.json` and `.txt` are all on the downloads allowlist; pass a Blob for large files). `use()` resolves `null` where the capability is unavailable, and always does on a page that doesn't declare it, so keep the button hidden until it resolves. You should not do this by default, as right now adding any capability makes the artifact unpublishable (so the user can't share it with a link).
 
-If the Artifact tool isn't available even after tool search, (e.g. subagent context), the HTML file itself is the deliverable — your team lead can publish it.
+If the Artifact tool isn't available even after tool search, (e.g. subagent context), the HTML file (with its data files, if any) is the deliverable — your team lead can publish it.
 
 
 ### 8. Polishing
