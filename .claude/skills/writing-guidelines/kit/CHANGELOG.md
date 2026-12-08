@@ -3,6 +3,21 @@
 The feedback ledger: generalizable report feedback lands here as kit changes,
 so the next report inherits every lesson. One entry per version; note WHY.
 
+## v0.13.2 — 2026-12-08
+
+- **A `#fragment` on the claude.ai url now reaches the report.** Clément opened
+  `https://claude.ai/code/artifact/<id>#<state token>` on the village affect page and it landed on that view; the
+  page only reads `location.hash` on load, so the wrapper now forwards the fragment into the frame. v0.6.29–v0.6.32
+  had established the opposite, which is why share links told the recipient to paste them into "open a shared
+  view". The links the explorer button and the heading `#` marks copy were already the right shape, so only the
+  comments, the button's tooltip and the dashboard-guidelines bullet changed. The paste box stays as a fallback.
+
+## v0.13.1 — 2026-12-08
+
+- **groupedBars: `n=` labels bump each other across groups too.** The collision list was reset per group, so the
+  last bar of one group and the first of the next printed their labels on top of each other ("n=1148n=1442") on a
+  narrow panel with four-digit n. The list is now chart-wide. Seen on the village affect page.
+
 ## v0.13.0 — 2026-12-03
 
 - **`KitTrace.viewer` `landOn(row) -> anchor`: where a transcript opens when nothing names a step.** A row in an

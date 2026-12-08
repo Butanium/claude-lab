@@ -846,6 +846,9 @@ const KitCharts = (() => {
       if (!at.length) return bw / 2;
       return bw * 0.12 + (at[0] * slot + at[at.length - 1] * slot + slot * 0.82) / 2;
     };
+    /* n= labels placed so far, for collision bumps: chart-wide, since the last bar of one group sits next to the
+       first bar of the next and their labels collide as easily as two in one group */
+    const placedN = [];
     groups.forEach((gname, gi) => {
       const gx = f.m.l + gi * bw;
       const glabel = labelOf(gname);
@@ -858,7 +861,6 @@ const KitCharts = (() => {
       } else {
         f.svg.appendChild(groupText(lx, f.h - f.m.b + LFS + 5, glabel, { "text-anchor": "middle", ...lattr }));
       }
-      const placedN = [];   /* n= labels placed in this group, for collision bumps */
       series.forEach((s, si) => {
         const d = values.find(v => v.group === gname && v.series === s.name);
         if (!d) return;

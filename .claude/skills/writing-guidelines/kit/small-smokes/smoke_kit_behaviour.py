@@ -502,8 +502,8 @@ with tempfile.TemporaryDirectory() as td:
         print("claude.ai frame — the copy is a real link, carrying the view")
         # framed on <artifact-id>.frame.claudeusercontent.com the page can name
         # its own artifact url; the copied link both opens the report and pastes
-        # back in as a code (the wrapper forwards nothing, so paste-back is how
-        # the view applies)
+        # back in as a code (the wrapper forwards the fragment on load since
+        # 2026-12-08; paste-back is the fallback for hosts that don't)
         aid = "12345678-1234-4321-8765-123456789abc"
         pg.route(f"https://{aid}.frame.claudeusercontent.com/**", lambda r: r.fulfill(
             status=200, content_type="text/html", body=page_html))

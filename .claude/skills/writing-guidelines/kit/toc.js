@@ -134,12 +134,11 @@ const KitToc = (() => {
         const sel = getSelection();
         if (sel && String(sel).length
             && (h.contains(sel.anchorNode) || h.contains(sel.focusNode))) return;
-        /* the fragment on a claude.ai link won't scroll the framed report on
-           arrival (the wrapper forwards nothing into the frame) — but the link
-           opens the right report, and pasted into the explorer's "open a
-           shared view" box it lands on the section. A frame on an unknown
-           host copies the bare handle, the page's one universally paste-able
-           object. */
+        /* the claude.ai wrapper forwards the link's fragment into the frame on
+           load (since 2026-12; see explorer.js mountShare). Pasted into the
+           explorer's "open a shared view" box, the link also lands on the
+           section. A frame on an unknown host copies the bare handle, the
+           page's one universally paste-able object. */
         const base = pageLink();
         const text = base ? base + "#" + h.id : "#" + h.id;
         const ok = await copyText(text);

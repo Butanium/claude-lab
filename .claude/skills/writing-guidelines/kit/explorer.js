@@ -773,30 +773,28 @@ const KitExplorer = (() => {
     return { goto, applyHash };
   }
 
-  /* Sharing a view, in an environment where a url cannot do it.
-     A published report is a CROSS-ORIGIN iframe: the document lives at
-     <id>.frame.claudeusercontent.com/_f/<build-id>/?__frame_t=<token>, the
-     address bar belongs to claude.ai, and neither side can read or write the
-     other's. So: the hash the explorer writes is invisible to the reader; a
-     hash pasted onto the claude.ai url never reaches the report (Clément, on a
-     link that looked right and did nothing); and the iframe's own url is no
-     good to send on — it is signed, and its build-id path changes on every
-     republish. There is no runtime capability for parent navigation either.
-     What survives that: a CODE the reader copies out and the recipient pastes
-     back in. The url branch is still taken when the report happens to be the
-     top-level document (a local build, a raw file), where it is strictly
-     better — but in the claude.ai UI, the code is the shareable object. */
+  /* Sharing a view. A published report is a CROSS-ORIGIN iframe: the document
+     lives at <id>.frame.claudeusercontent.com/_f/<build-id>/?__frame_t=<token>
+     and the address bar belongs to claude.ai. The iframe's own url is no good
+     to send on — it is signed, and its build-id path changes on every
+     republish — and the hash the explorer writes is not known to reach the
+     address bar. But the claude.ai wrapper now hands a #fragment on its own
+     url into the frame on load (Clément, 2026-12-08; until then it forwarded
+     nothing), so https://claude.ai/code/artifact/<id>#<view> opens the report
+     on that view. The copy button emits exactly that. The paste box stays as
+     the fallback for a host that forwards nothing; when the report is the
+     top-level document (a local build, a raw file) the button copies its own
+     url. */
   function mountShare(anchorId, hashOf, applyCode) {
     const row = document.getElementById(anchorId)?.querySelector(".ex-actions");
     if (!row || row.querySelector(".ex-share")) return;
     const framed = window.top !== window.self;
     /* Inside the claude.ai frame the page still knows which artifact it is —
        KitToc.pageLink reconstructs the artifact url from the frame's hostname.
-       So the framed button copies a link that OPENS the report and carries the
-       view in its fragment. The frame wall means the fragment won't apply
-       itself on arrival: the recipient pastes the same link into "open a
-       shared view", which takeCode unwraps. One shared object instead of a
-       url plus a code. A frame on any other host falls back to the bare code. */
+       So the framed button copies a link that opens the report and carries the
+       view in its fragment, which the wrapper forwards on arrival. Pasted into
+       "open a shared view", takeCode unwraps the same link. A frame on any
+       other host falls back to the bare code. */
     /* bare KitToc, not window.KitToc: a top-level `const` in a classic script
        binds in the global lexical scope, NOT on window — window.KitToc is
        undefined even with toc.js loaded */
@@ -811,8 +809,7 @@ const KitExplorer = (() => {
     const idle = base ? "copy link to this view" : "copy this view";
     copy.textContent = idle;
     copy.title = base && framed
-      ? "a link that opens this report carrying the view — the reader on the other "
-        + "side pastes the same link into “open a shared view” to apply it"
+      ? "a link that opens this report on this view — filters, search and all"
       : framed
         ? "the filters, search and all — as a code the reader on the other side pastes back in"
         : "the url of the explorer as it stands — filters, search and all";
