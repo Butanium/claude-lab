@@ -3,6 +3,13 @@
 The feedback ledger: generalizable report feedback lands here as kit changes,
 so the next report inherits every lesson. One entry per version; note WHY.
 
+## v0.13.3 — 2026-12-08
+
+- **groupedBars: the collision check measures the `n=` label as drawn.** `.kit-chart text` sets 11px in CSS, which
+  overrides the label's `font-size` attribute (nLabelSize, 9), so the check estimated 9px text and two 4-digit
+  labels in one group still touched. The label is appended first and measured (`getComputedTextLength`, computed
+  font size); the estimate is the fallback when the chart is drawn hidden. Rendered size unchanged.
+
 ## v0.13.2 — 2026-12-08
 
 - **A `#fragment` on the claude.ai url now reaches the report.** Clément opened

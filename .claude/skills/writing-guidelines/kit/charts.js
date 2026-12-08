@@ -910,8 +910,18 @@ const KitCharts = (() => {
            whisker tops differ), so bump each label up until it clears every
            already-placed label it horizontally overlaps. */
         if (showN && d.n !== undefined) {
-          const nfs = spec.nLabelSize ?? 9;
-          const cx = x + bwid / 2, halfW = estTextWidth(`n=${d.n}`, nfs) / 2;
+          const cx = x + bwid / 2;
+          const t = txt(cx, 0, `n=${d.n}`,
+            { "text-anchor": "middle", class: "num", "font-size": spec.nLabelSize ?? 9,
+              "pointer-events": "none" });
+          f.svg.appendChild(t);
+          /* measure the label as drawn: `.kit-chart text` sets 11px in CSS, which beats the font-size
+             attribute, so an estimate at nLabelSize undercounted and neighbours printed into each other.
+             The estimate stays the fallback for a chart drawn while hidden (nothing is measurable). */
+          const nfs = parseFloat(getComputedStyle(t).fontSize) || spec.nLabelSize || 9;
+          let tw = 0;
+          try { tw = t.getComputedTextLength(); } catch { /* not rendered */ }
+          const halfW = (tw || estTextWidth(`n=${d.n}`, nfs)) / 2;
           let ny = Math.min(yv, Number.isFinite(d.hi) ? f.y(d.hi) : yv) - 4;
           for (let guard = 0; guard < 8; guard++) {
             const hit = placedN.find(p => Math.abs(p.cx - cx) < p.halfW + halfW + 2 &&
@@ -920,9 +930,7 @@ const KitCharts = (() => {
             ny = hit.y - nfs - 1;
           }
           placedN.push({ cx, halfW, y: ny });
-          f.svg.appendChild(txt(cx, ny, `n=${d.n}`,
-            { "text-anchor": "middle", class: "num", "font-size": nfs,
-              "pointer-events": "none" }));
+          t.setAttribute("y", ny);
         }
         /* hit zone = the bar's full-height column, not the bar rect — a 2%
            bar is otherwise nearly unhoverable, and clicks shouldn't demand
