@@ -3,6 +3,20 @@
 The feedback ledger: generalizable report feedback lands here as kit changes,
 so the next report inherits every lesson. One entry per version; note WHY.
 
+## v0.14.0 — 2026-12-08
+
+- **Explorer links now open on their view in claude.ai: the hash is written in the alphabet claude.ai lets
+  through.** The claude.ai bundles (read with `~/.claude/tools/claude-web-src`, notes in
+  `~/docs/claude-ai-artifacts.md`) pass a `#fragment` into the frame, and mirror the frame's hash into the
+  address bar, only when it matches `[A-Za-z0-9._~-]{1,128}`. They never forward a query string. The kit's
+  `#explorer?dim=value&…` was therefore dropped on load, so v0.13.2 overclaimed. Only plain anchors like
+  Clément's `#reasoning-all-t3-…` worked. `hashNav` now writes `#explorer.dim~value.dim~value`, every other
+  character as `_XX` (UTF-8 hex) and `_` as `__`, so the explorer button's link opens the report on that view,
+  and the claude.ai address bar shows the view on screen. The old form is still read (url, paste box,
+  `?view=`). A view over 128 characters still copies, and the button says the recipient must paste it.
+  `CLAUDE_HASH` names the rule, and `hashNav` warns when an anchor id falls outside it. Smoke: an escaped
+  search (`a.b~c_d é&x=1`) stays in the alphabet and decodes back.
+
 ## v0.13.3 — 2026-12-08
 
 - **groupedBars: the collision check measures the `n=` label as drawn.** `.kit-chart text` sets 11px in CSS, which

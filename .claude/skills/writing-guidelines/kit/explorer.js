@@ -614,6 +614,41 @@ const KitExplorer = (() => {
                           ...(host?.keys?.() || [])] };
   }
 
+  /* What claude.ai lets through between an artifact's url and its frame, read
+     from the claude.ai bundles on 2026-12-08: a fragment of 1–128 characters
+     from [A-Za-z0-9._~-], minus a few names it reserves (sidebar, settings,
+     customize, upgrade, downloads, view-inline, view-pieces, comment-*).
+     Anything else is dropped silently, and no query string is forwarded. */
+  const CLAUDE_HASH = /^[A-Za-z0-9._~-]{1,128}$/;
+  const HASH_LITERAL = /^[A-Za-z0-9-]$/;
+  const hashEsc = s => {
+    let out = "";
+    for (const ch of String(s)) {
+      if (HASH_LITERAL.test(ch)) out += ch;
+      else if (ch === "_") out += "__";
+      else for (const b of new TextEncoder().encode(ch))
+        out += "_" + b.toString(16).toUpperCase().padStart(2, "0");
+    }
+    return out;
+  };
+  const hashUnesc = s => {
+    const bytes = [];
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c !== "_") {
+        if (!HASH_LITERAL.test(c)) throw new Error("not an escaped hash");
+        bytes.push(c.charCodeAt(0));
+      } else if (s[i + 1] === "_") {
+        bytes.push(95); i += 1;
+      } else {
+        const hex = s.slice(i + 1, i + 3);
+        if (!/^[0-9A-Fa-f]{2}$/.test(hex)) throw new Error("bad escape");
+        bytes.push(parseInt(hex, 16)); i += 2;
+      }
+    }
+    return new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(bytes));
+  };
+
   /* ---- hash-linked explorer navigation ----
      A chart click that filters the explorer IS a navigation, so it belongs in
      the browser's history: goto() pushes the anchor the reader came FROM (the
@@ -633,36 +668,51 @@ const KitExplorer = (() => {
 
      hashNav(api, { anchorId, defaults, sync }) → { goto(filters, {from}), applyHash }
      where `api` is an explorer() handle; `sync: false` opts out of the
-     write-back. Hash form: #anchor?dim=value&dim=value */
+     write-back. Hash form: #anchor.dim~value.dim~value (see enc below). */
   function hashNav(api, { anchorId, defaults = null, sync = true }) {
+    if (!CLAUDE_HASH.test(anchorId))
+      console.warn(`hashNav: anchor id "${anchorId}" is outside [A-Za-z0-9._~-]; claude.ai will drop its links`);
     /* every hash this module writes goes through location.hash, which is
        same-document by construction; the page's own <a href="#…"> links are not,
        inside an artifact frame — see KitToc.sameDocAnchors. Bare KitToc:
        top-level `const` never lands on window, so the window.KitToc?.… form
        this used to be was a silent no-op. */
     if (typeof KitToc !== "undefined") KitToc.sameDocAnchors?.();
-    /* a multi-valued filter travels as a repeated key (dim=a&dim=b), not as a
-       joined string: `encodeURIComponent(["a","b"])` gives "a%2Cb", which decodes
-       to one unknown value, which a dim silently drops — i.e. a multi-value chart
-       click would hand the explorer NO filter on that dimension and show the
-       superset. */
-    const enc = f => {
-      const q = Object.entries(f)
-        .flatMap(([k, v]) => [].concat(v)
-          .map(x => `${encodeURIComponent(k)}=${encodeURIComponent(x)}`)).join("&");
-      return "#" + anchorId + (q ? "?" + q : "");
-    };
+    /* The view is written in the only alphabet claude.ai lets through (see
+       CLAUDE_HASH): #anchor.dim~value.dim~value, every character outside
+       [A-Za-z0-9-] as _XX (its UTF-8 bytes in hex) and "_" itself as "__".
+       The old #anchor?dim=value&… form was dropped by claude.ai on load and
+       never reached its address bar; it is still read, for links already out.
+       A multi-valued filter travels as a repeated key (dim~a.dim~b), not as a
+       joined string: a joined "a,b" decodes to one unknown value, which a dim
+       silently drops — a multi-value chart click would hand the explorer NO
+       filter on that dimension and show the superset. */
+    const enc = f => "#" + anchorId + Object.entries(f)
+      .flatMap(([k, v]) => [].concat(v).map(x => "." + hashEsc(k) + "~" + hashEsc(x)))
+      .join("");
     const dec = h => {
-      const [id, q] = h.replace(/^#/, "").split("?");
-      if (id !== anchorId) return null;
+      const s = h.replace(/^#/, "");
+      if (s === anchorId) return {};
       const f = {};
-      for (const kv of (q || "").split("&")) {
-        const [k, v = ""] = kv.split("=");
-        if (!k) continue;
-        const key = decodeURIComponent(k), val = decodeURIComponent(v);
-        f[key] = key in f ? [].concat(f[key], val) : val;
+      const add = (k, v) => { f[k] = k in f ? [].concat(f[k], v) : v; };
+      try {
+        if (s.startsWith(anchorId + "?")) {
+          for (const kv of s.slice(anchorId.length + 1).split("&")) {
+            const [k, v = ""] = kv.split("=");
+            if (k) add(decodeURIComponent(k), decodeURIComponent(v));
+          }
+          return f;
+        }
+        if (!s.startsWith(anchorId + ".")) return null;
+        for (const pair of s.slice(anchorId.length + 1).split(".")) {
+          const t = pair.indexOf("~");
+          if (t <= 0) return null;
+          add(hashUnesc(pair.slice(0, t)), hashUnesc(pair.slice(t + 1)));
+        }
+        return f;
+      } catch {
+        return null;   /* a malformed escape: not a view, rather than half of one */
       }
-      return f;
     };
     const scrollTo = (id, behavior = "smooth") =>
       document.getElementById(id)?.scrollIntoView({ behavior });
@@ -676,7 +726,7 @@ const KitExplorer = (() => {
        it lands 30-50px short, on every appendix link, reproducibly, until you
        click again (Clément). So we scroll only where the browser won't:
 
-       - an explorer hash, which carries a `?query` and so matches no element id;
+       - an explorer hash, which carries its filters and so matches no element id;
        - a history traversal, where the restored position wins over the fragment
          — and the position it restores was recorded after goto() had already
          moved on to the explorer, i.e. Back lands the reader where they were
@@ -711,9 +761,10 @@ const KitExplorer = (() => {
       location.hash = target;
     }
     /* Everything a copy path can hand a reader, normalized and applied: a full
-       url, the bare "#anchor?a=b" hash, the query alone, or a section handle
-       ("#a4", what a heading copies in a frame). Returns false on anything it
-       doesn't recognize — applying garbage would read as "clear everything". */
+       url, the bare "#anchor.a~b" hash (or the older "#anchor?a=b"), the old
+       query-only code, or a section handle ("#a4", what a heading copies).
+       Returns false on anything it doesn't recognize — applying garbage would
+       read as "clear everything". */
     function takeCode(raw) {
       let code = String(raw).trim();
       /* a ?view= deep-link url pastes as readily as the code it carries */
@@ -725,15 +776,14 @@ const KitExplorer = (() => {
          url ("…/artifact/<id>#a6") must paste as well as "#a6" does */
       const h = code.indexOf("#");
       if (h >= 0) code = code.slice(h);
-      const at = code.indexOf(anchorId + "?");
-      if (at >= 0) code = code.slice(at + anchorId.length + 1);
-      else if (code.replace(/^[#?]+/, "") === anchorId) code = "";
       code = code.replace(/^[#?]+/, "");
-      if (code && code !== anchorId && document.getElementById(code)) {
+      let f;
+      if (code === anchorId || code.startsWith(anchorId + "?") || code.startsWith(anchorId + "."))
+        f = dec("#" + code);
+      else if (code && document.getElementById(code)) {
         location.hash = code;
         return true;
-      }
-      const f = dec("#" + anchorId + (code ? "?" + code : ""));
+      } else f = dec("#" + anchorId + (code ? "?" + code : ""));
       const known = new Set([...(api.keys?.() || []), "_q", "_in", "_f"]);
       if (!f || !Object.keys(f).every(k => known.has(k))) return false;
       api.set(f);
@@ -741,10 +791,10 @@ const KitExplorer = (() => {
       return true;
     }
     /* a shared/reloaded explorer URL lands on the explorer, filters applied.
-       Failing the hash: ?view=<code> in the query string — the one deep-link
-       form with a chance of surviving a host that frames the report and
-       forwards the query but not the fragment. Where nothing forwards it,
-       the param never appears and this is a no-op. */
+       Failing the hash: ?view=<code> in the query string, for a host that
+       forwards the query but not the fragment. claude.ai is not one (it
+       forwards no query at all); there the param never appears and this is a
+       no-op. */
     if (applyHash()) scrollTo(anchorId);
     else {
       const code = new URLSearchParams(location.search).get("view");
@@ -777,14 +827,15 @@ const KitExplorer = (() => {
      lives at <id>.frame.claudeusercontent.com/_f/<build-id>/?__frame_t=<token>
      and the address bar belongs to claude.ai. The iframe's own url is no good
      to send on — it is signed, and its build-id path changes on every
-     republish — and the hash the explorer writes is not known to reach the
-     address bar. But the claude.ai wrapper now hands a #fragment on its own
-     url into the frame on load (Clément, 2026-12-08; until then it forwarded
-     nothing), so https://claude.ai/code/artifact/<id>#<view> opens the report
-     on that view. The copy button emits exactly that. The paste box stays as
-     the fallback for a host that forwards nothing; when the report is the
-     top-level document (a local build, a raw file) the button copies its own
-     url. */
+     republish. The claude.ai page passes its #fragment into the frame on load
+     and mirrors the frame's hash into its own address bar, both only for a
+     fragment that fits CLAUDE_HASH, so https://claude.ai/code/artifact/<id>#<view>
+     opens the report on that view and the address bar is a link to the view
+     on screen. The copy button emits that link. A view too long to fit (over
+     128 characters) still opens the report but not the view; the paste box
+     covers that case, and any host that forwards nothing. When the report is
+     the top-level document (a local build, a raw file) the button copies its
+     own url. */
   function mountShare(anchorId, hashOf, applyCode) {
     const row = document.getElementById(anchorId)?.querySelector(".ex-actions");
     if (!row || row.querySelector(".ex-share")) return;
@@ -825,7 +876,10 @@ const KitExplorer = (() => {
       const hash = hashOf();
       const text = base ? base + hash : hash;
       if (await KitToc.copyText(text)) {
-        say(base ? "link copied ✓" : "view copied ✓", true);
+        /* over claude.ai's limit the link opens the report but not the view */
+        const tooLong = base && framed && !CLAUDE_HASH.test(hash.slice(1));
+        say(tooLong ? "copied · view too long to open alone: the reader pastes it into “open a shared view”"
+                    : base ? "link copied ✓" : "view copied ✓", true);
         return;
       }
       /* both clipboard paths refused (permissions-policy can disable the

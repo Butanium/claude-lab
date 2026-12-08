@@ -175,6 +175,7 @@ Plotly is the escape hatch for genuinely complex figures (3D, dense linked brush
 - every filter shows a random sample of its matches (never the first page — a corpus is written grouped, so its head is a skewed look at it); "draw random samples" re-rolls; the match count is always visible
 - sample cards: clicking the text itself expands/collapses (no separate button), truncated at ~500 chars
 - paginate or virtualize the list — never mount tens of thousands of DOM nodes
+- views are links: `KitExplorer.hashNav` keeps the explorer state in the url hash. On claude.ai only a hash made of `[A-Za-z0-9._~-]` (at most 128 characters) reaches the page, and no query string does (`~/docs/claude-ai-artifacts.md`), so any view state a report keeps by hand follows the same rule
 
 ### 5. Components
 

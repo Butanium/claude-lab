@@ -20,6 +20,7 @@ the end proves the harness reproduces it rather than asserting vacuously.
 
     uv run --no-project --with playwright python small-smokes/smoke_kit_behaviour.py
 """
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -382,7 +383,7 @@ with tempfile.TemporaryDirectory() as td:
         y0 = pg.evaluate("() => Math.round(scrollY)")
         dim(0).locator("select").select_option("z")
         pg.wait_for_timeout(250)
-        check("picking a value writes it", hsh() == "#explorer?arm=z", hsh())
+        check("picking a value writes it", hsh() == "#explorer.arm~z", hsh())
         check("the frame's auth token survives the write", "__frame_t=TOKEN" in href(), href())
         check("no history entry per edit", pg.evaluate("() => history.length") == entries,
               f"{entries} -> {pg.evaluate('() => history.length')}")
@@ -390,13 +391,28 @@ with tempfile.TemporaryDirectory() as td:
         dim(1).locator("select").select_option("p")
         dim(1).locator("select").select_option("q")
         pg.wait_for_timeout(250)
-        check("a multi dim repeats its key", hsh() == "#explorer?arm=z&tag=p&tag=q", hsh())
+        check("a multi dim repeats its key", hsh() == "#explorer.arm~z.tag~p.tag~q", hsh())
         find("needle")
-        check("the query rides along", "_q=needle" in hsh(), hsh())
+        check("the query rides along", ".__q~needle" in hsh(), hsh())
         flag("case").click()
         pg.wait_for_timeout(300)
-        check("so do the search flags", "_f=c" in hsh(), hsh())
+        check("so do the search flags", ".__f~c" in hsh(), hsh())
         shared = href()
+        # claude.ai drops any fragment outside [A-Za-z0-9._~-]{1,128}, so the
+        # view is escaped into that alphabet and must come back intact
+        odd = "a.b~c_d é&x=1"
+        find(odd)
+        pg.wait_for_timeout(300)
+        oddh = hsh()
+        check("the hash stays in claude.ai's alphabet",
+              re.fullmatch(r"#[A-Za-z0-9._~-]{1,128}", oddh) is not None, oddh)
+        find("")
+        pg.wait_for_timeout(300)
+        pg.evaluate("h => { location.hash = h; }", oddh)
+        pg.wait_for_timeout(400)
+        check("and decodes back to the same search",
+              pg.locator("#explorer input[type=search]").input_value() == odd,
+              pg.locator("#explorer input[type=search]").input_value())
         pg.locator("#explorer .ex-clear").click()
         pg.wait_for_timeout(250)
         check("clearing empties the query string", hsh() == "#explorer", hsh())
@@ -423,8 +439,8 @@ with tempfile.TemporaryDirectory() as td:
         pg.locator("#explorer .ex-clear").click()
         pg.wait_for_timeout(200)
 
-        # the same code as a ?view= query param: the deep-link form for a host
-        # that frames the report and forwards the query but not the fragment
+        # the same code as a ?view= query param, in the pre-0.14 form: the
+        # deep-link for a host that forwards the query but not the fragment
         pg.goto(start + "&view=explorer%3Farm%3Dz")
         pg.wait_for_timeout(700)
         check("?view= in the query boots the explorer filtered",
@@ -443,7 +459,7 @@ with tempfile.TemporaryDirectory() as td:
         link.click()
         pg.wait_for_timeout(300)
         copied = pg.evaluate("() => navigator.clipboard.readText()")
-        check("copies the current view", copied.endswith("#explorer?arm=y"), copied)
+        check("copies the current view", copied.endswith("#explorer.arm~y"), copied)
         check("and drops the frame's auth token", "__frame_t" not in copied, copied)
         check("the button says so", "copied" in link.text_content())
         pg.locator("#explorer .ex-clear").click()
@@ -473,13 +489,13 @@ with tempfile.TemporaryDirectory() as td:
         pg.wait_for_timeout(400)
         got = inner.evaluate("() => navigator.clipboard.readText().catch(() => "
                              "document.querySelector('.ex-link-out')?.value || '')")
-        check("copies the view as a code", got == "#explorer?arm=y", repr(got))
+        check("copies the view as a code", got == "#explorer.arm~y", repr(got))
         check("  (not this document's signed url)", "__frame_t" not in got
               and "example.test" not in got, repr(got))
         fr.locator("#explorer .ex-clear").click()
         pg.wait_for_timeout(300)
         fr.locator("#explorer .ex-paste-open").click()
-        fr.locator("#explorer .ex-paste").fill("#explorer?arm=y&tag=p")
+        fr.locator("#explorer .ex-paste").fill("#explorer?arm=y&tag=p")   # the pre-0.14 form
         fr.locator("#explorer .ex-paste").press("Enter")
         pg.wait_for_timeout(400)
         check("pasting one back restores the view", fshown().startswith("4 samples"), fshown())
@@ -502,8 +518,8 @@ with tempfile.TemporaryDirectory() as td:
         print("claude.ai frame — the copy is a real link, carrying the view")
         # framed on <artifact-id>.frame.claudeusercontent.com the page can name
         # its own artifact url; the copied link both opens the report and pastes
-        # back in as a code (the wrapper forwards the fragment on load since
-        # 2026-12-08; paste-back is the fallback for hosts that don't)
+        # back in as a code (claude.ai forwards a fragment in [A-Za-z0-9._~-]
+        # on load; paste-back is the fallback for longer views)
         aid = "12345678-1234-4321-8765-123456789abc"
         pg.route(f"https://{aid}.frame.claudeusercontent.com/**", lambda r: r.fulfill(
             status=200, content_type="text/html", body=page_html))
@@ -527,7 +543,7 @@ with tempfile.TemporaryDirectory() as td:
         got2 = in2.evaluate("() => navigator.clipboard.readText().catch(() => "
                             "document.querySelector('.ex-link-out')?.value || '')")
         check("the copy is the artifact url carrying the view",
-              got2 == f"https://claude.ai/code/artifact/{aid}#explorer?arm=y", repr(got2))
+              got2 == f"https://claude.ai/code/artifact/{aid}#explorer.arm~y", repr(got2))
         f2.locator("#explorer .ex-clear").click()
         pg.wait_for_timeout(300)
         f2.locator("#explorer .ex-paste-open").click()
@@ -630,7 +646,7 @@ with tempfile.TemporaryDirectory() as td:
               f"{shown2()} arm={chips2(0)} tag={chips2(1)}")
 
         check("the complement reaches the url as values, not as a negation",
-              "tag=q&tag=r" in pg.evaluate("() => decodeURIComponent(location.href)"),
+              ".tag~q.tag~r" in pg.evaluate("() => location.hash"),
               pg.evaluate("() => location.hash"))
 
         # the band above z's half-height stack: in z's column, on no bar
